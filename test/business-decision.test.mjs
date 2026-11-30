@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {recordDecision,revisionOf} from '../lib/business-decision.mjs';
+const draft={id:'gid://shopify/Metaobject/123',type:'xi_district_business',handle:'example',updatedAt:'2026-11-30T00:00:00Z',capabilities:{publishable:{status:'DRAFT'}},fields:[{key:'title',value:'Example'}]};
+const input={id:draft.id,revision:revisionOf(draft),decision:'approve',reason:'Owner reviewed',operationId:'12345678-1234-4234-8234-123456789abc'};
+for(const decision of ['approve','reject','request_corrections'])test('records '+decision+' without publishing',async()=>{let saved;const result=await recordDecision({...input,decision},async()=>({metaobject:draft}),async payload=>{saved=payload;return payload.p_operation;});assert.equal(result.status,200);assert.equal(result.publicationApplied,false);assert.equal(saved.p_decision,decision);assert.equal(saved.p_revision,input.revision);});
+test('changed revision rejected',async()=>assert.equal((await recordDecision(input,async()=>({metaobject:{...draft,updatedAt:'changed'}}),async()=>{throw Error('unexpected write')})).status,409));
+test('wrong object type rejected',async()=>assert.equal((await recordDecision(input,async()=>({metaobject:{...draft,type:'other'}}),async()=>{throw Error('unexpected write')})).status,404));
+test('active record cannot use draft decision API',async()=>assert.equal((await recordDecision(input,async()=>({metaobject:{...draft,capabilities:{publishable:{status:'ACTIVE'}}}}),async()=>{throw Error('unexpected write')})).status,409));
+test('blank reason rejected',async()=>assert.equal((await recordDecision({...input,reason:' '},async()=>{throw Error('unexpected read')},async()=>{throw Error('unexpected write')})).status,422));
+test('unconfirmed audit fails closed',async()=>assert.rejects(recordDecision(input,async()=>({metaobject:draft}),async()=>null),/audit_unconfirmed/));
+test('same request retains operation identifier',async()=>{const ids=[];for(let i=0;i<2;i++)await recordDecision(input,async()=>({metaobject:draft}),async p=>{ids.push(p.p_operation);return p.p_operation;});assert.deepEqual(ids,[input.operationId,input.operationId]);});
