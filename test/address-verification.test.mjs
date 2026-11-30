@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {verifyAddress} from '../lib/address-verification.mjs';
+const input={addressId:123,fullAddress:'1 Example Street, Tauranga',country:'NZ',region:'Bay of Plenty',city:'Tauranga'};
+const feature={attributes:{address_id:123,full_address:input.fullAddress,town_city:'Tauranga',territorial_authority:'Tauranga City',address_lifecycle:'Current'},geometry:{x:176.16,y:-37.68}};
+const mock=body=>async()=>({ok:true,json:async()=>body});
+test('valid address produces evidence but not automatic verification',async()=>{const r=await verifyAddress(input,{fetchImpl:mock({features:[feature]})});assert.equal(r.allocation.districtId,'XI-D04');assert.equal(r.addressEvidence.addressId,123);assert.equal(r.locationVerified,false);assert.equal(r.status,'review');});
+test('missing identifier blocks lookup',async()=>assert.equal((await verifyAddress({...input,addressId:null},{fetchImpl:async()=>{throw Error('unexpected');}})).reason,'address_id_and_full_address_required'));
+test('conflicting district blocks lookup',async()=>assert.equal((await verifyAddress({...input,region:'Auckland'},{fetchImpl:async()=>{throw Error('unexpected');}})).reason,'locality_unknown_or_conflicting'));
+test('ambiguous source match blocked',async()=>assert.equal((await verifyAddress(input,{fetchImpl:mock({features:[feature,feature]})})).reason,'address_not_unique'));
+test('no match blocked',async()=>assert.equal((await verifyAddress(input,{fetchImpl:mock({features:[]})})).reason,'address_not_unique'));
+test('address mismatch blocked',async()=>assert.equal((await verifyAddress({...input,fullAddress:'Another address'},{fetchImpl:mock({features:[feature]})})).reason,'address_or_locality_mismatch'));
+test('source outage fails closed',async()=>assert.equal((await verifyAddress(input,{fetchImpl:async()=>{throw Error('timeout');}})).reason,'address_source_unavailable'));
+test('missing coordinates blocked',async()=>assert.equal((await verifyAddress(input,{fetchImpl:mock({features:[{attributes:feature.attributes}]})})).reason,'address_coordinates_unconfirmed'));
