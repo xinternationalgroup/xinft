@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { prepareBusiness } from '../lib/business-registration.mjs';
+const valid={title:'Example business',industry:'Logistics',country:'NZ',region:'Bay of Plenty',city:'Tauranga',postcode:'3110'};
+test('Tauranga routes to Harbourview draft',()=>{const r=prepareBusiness(valid);assert.equal(r.allocation.districtId,'XI-D04');assert.equal(r.draft.publicationStatus,'DRAFT');assert.equal(r.draft.locationVerified,false);});
+test('client cannot override verification or district',()=>{const r=prepareBusiness({...valid,districtId:'XI-D01',locationVerified:true,publicationStatus:'ACTIVE',advertisingDistricts:['XI-D01']});assert.equal(r.draft.districtId,'XI-D04');assert.equal(r.draft.locationVerified,false);assert.equal(r.draft.publicationStatus,'DRAFT');assert.equal(r.draft.advertisingDistricts,undefined);});
+test('conflicting region needs review',()=>assert.equal(prepareBusiness({...valid,region:'Auckland'}).status,'review'));
+test('invalid postcode rejected',()=>assert.equal(prepareBusiness({...valid,postcode:'abc'}).status,'invalid'));
+test('unsafe website rejected',()=>assert.equal(prepareBusiness({...valid,website:'javascript:alert(1)'}).status,'invalid'));
+test('valid website accepted',()=>assert.equal(prepareBusiness({...valid,website:'https://example.com'}).draft.website,'https://example.com'));
+test('missing name rejected',()=>assert.equal(prepareBusiness({...valid,title:''}).status,'invalid'));
+test('null body rejected',()=>assert.equal(prepareBusiness(null).status,'invalid'));
