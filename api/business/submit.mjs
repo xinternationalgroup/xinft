@@ -1,12 +1,10 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import {authorizeOwner} from '../../lib/owner-auth.mjs';
 import { shopifyClient,syncBusinessDraft } from '../../lib/shopify-sync.mjs';
-const digest=s=>createHash('sha256').update(s).digest();
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST'){res.setHeader('Allow','POST');return res.status(405).json({error:'method_not_allowed'});}
- const key=process.env.XI_ADMIN_SUBMISSION_KEY;
- if(!key||key.length<32)return res.status(503).json({error:'submission_not_configured'});
- if(!timingSafeEqual(digest(String(req.headers.authorization??'')),digest('Bearer '+key)))return res.status(401).json({error:'unauthorized'});
+ const auth=await authorizeOwner(req.headers.authorization);
+ if(!auth.ok)return res.status(auth.status).json({error:auth.error});
  if(String(req.headers['content-type']??'').split(';')[0].trim().toLowerCase()!=='application/json')return res.status(415).json({error:'json_required'});
  let input=req.body;
  try{
