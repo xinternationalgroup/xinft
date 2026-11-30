@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {authorizeOwner} from '../lib/owner-auth.mjs';
+const owner={id:'411ea57e-ea0b-45e4-8df9-bfde8216aa4b',email:'xinternational.office@gmail.com',email_confirmed_at:'2026-11-30T15:32:00Z',is_anonymous:false};
+const mock=user=>async()=>({ok:true,status:200,json:async()=>user});
+const check=(user,header='Bearer test.token.value')=>authorizeOwner(header,{apiKey:'test-public-key',fetchImpl:mock(user)});
+test('confirmed owner accepted',async()=>assert.deepEqual(await check(owner),{ok:true,actorId:owner.id}));
+test('different UID denied even with owner email',async()=>assert.equal((await check({...owner,id:'other'})).status,403));
+test('changed owner email denied',async()=>assert.equal((await check({...owner,email:'other@example.com'})).status,403));
+test('unconfirmed email denied',async()=>assert.equal((await check({...owner,email_confirmed_at:null})).status,403));
+test('anonymous identity denied',async()=>assert.equal((await check({...owner,is_anonymous:true})).status,403));
+test('missing bearer rejected',async()=>assert.equal((await check(owner,'')).status,401));
+test('shared key syntax rejected',async()=>assert.equal((await check(owner,'legacy shared key')).status,401));
+test('missing configuration fails closed',async()=>assert.equal((await authorizeOwner('Bearer token',{apiKey:'',fetchImpl:mock(owner)})).status,503));
+test('expired token denied',async()=>assert.equal((await authorizeOwner('Bearer token',{apiKey:'test-public-key',fetchImpl:async()=>({ok:false,status:401})})).status,401));
+test('upstream outage fails closed',async()=>assert.equal((await authorizeOwner('Bearer token',{apiKey:'test-public-key',fetchImpl:async()=>{throw Error('outage')}})).status,503));
