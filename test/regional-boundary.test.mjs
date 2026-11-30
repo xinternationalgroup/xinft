@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resolveBoundary,verifyGeographicAddress} from '../lib/regional-boundary.mjs';
+const point={longitude:176.16,latitude:-37.68};
+const mock=body=>async()=>({ok:true,json:async()=>body});
+const feature=code=>({attributes:{REGC2025_V1_00:code,REGC2025_V1_00_NAME:'Test region'}});
+const expected={'01':'XI-D02','02':'XI-D01','03':'XI-D03','04':'XI-D04','05':'XI-D05','06':'XI-D06','07':'XI-D07','08':'XI-D08','09':'XI-D09','12':'XI-D12','13':'XI-D13','14':'XI-D14','15':'XI-D15','16':'XI-D10','17':'XI-D10','18':'XI-D11'};
+for(const [code,id] of Object.entries(expected)) test('regional code '+code,async()=>assert.equal((await resolveBoundary(point,{fetchImpl:mock({features:[feature(code)]})})).districtId,id));
+test('outside region blocked',async()=>assert.equal((await resolveBoundary(point,{fetchImpl:mock({features:[feature('99')]})})).reason,'region_not_supported'));
+test('ambiguous boundaries blocked',async()=>assert.equal((await resolveBoundary(point,{fetchImpl:mock({features:[feature('04'),feature('03')]})})).reason,'boundary_not_unique'));
+test('source outage blocked',async()=>assert.equal((await resolveBoundary(point,{fetchImpl:async()=>{throw Error('outage');}})).reason,'boundary_source_unavailable'));
+test('invalid coordinate blocked',async()=>assert.equal((await resolveBoundary({longitude:181,latitude:0})).reason,'invalid_coordinates'));
+const address={addressId:123,fullAddress:'1 Example Street, Tauranga',country:'NZ',region:'Bay of Plenty',city:'Tauranga'};
+const addressFetch=mock({features:[{attributes:{address_id:123,full_address:address.fullAddress,town_city:'Tauranga',territorial_authority:'Tauranga City',address_lifecycle:'Current'},geometry:{x:point.longitude,y:point.latitude}}]});
+test('matching boundary still requires occupancy review',async()=>{const r=await verifyGeographicAddress(address,{addressFetch,boundaryFetch:mock({features:[feature('04')]})});assert.equal(r.geographicMatch,true);assert.equal(r.locationVerified,false);assert.equal(r.status,'review');});
+test('conflicting boundary blocks geographic match',async()=>{const r=await verifyGeographicAddress(address,{addressFetch,boundaryFetch:mock({features:[feature('02')]})});assert.equal(r.reason,'regional_boundary_mismatch');assert.equal(r.locationVerified,false);});
+test('untrusted coordinates ignored',async()=>{let observed;const boundaryFetch=async(url,options)=>{observed=JSON.parse(new URLSearchParams(options.body).get('geometry'));return {ok:true,json:async()=>({features:[feature('04')]})};};await verifyGeographicAddress({...address,longitude:0,latitude:0},{addressFetch,boundaryFetch});assert.equal(observed.x,point.longitude);assert.equal(observed.y,point.latitude);});
